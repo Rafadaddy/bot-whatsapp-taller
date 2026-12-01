@@ -1,5 +1,5 @@
 process.env.TZ = 'America/Mexico_City';
-import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, fetchLatestWaWebVersion } from '@whiskeysockets/baileys';
 import qrcodeTerminal from 'qrcode-terminal';
 import QRCode from 'qrcode';
 import pino from 'pino';
@@ -810,8 +810,18 @@ async function iniciarWhatsApp() {
   }
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
+  let versionOpt = {};
+  try {
+    const { version, isLatest } = await fetchLatestWaWebVersion();
+    console.log(`🌐 Usando WhatsApp Web v${version.join('.')} (Más reciente: ${isLatest})`);
+    versionOpt = { version };
+  } catch (errV) {
+    console.warn('⚠️ No se pudo consultar versión WA Web, usando versión interna:', errV.message);
+  }
+
   socketWhatsApp = makeWASocket({
     auth: state,
+    ...versionOpt,
     browser: Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'warn' }),
     printQRInTerminal: false,
