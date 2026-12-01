@@ -283,7 +283,14 @@ async function generarTextoEstatusTaller() {
   }
 }
 
+let enviandoReporteDiario = false;
+
 async function enviarReporteEstatusTaller(manual = false) {
+  if (!manual && enviandoReporteDiario) {
+    console.log('⏳ Reporte diario ya en curso, omitiendo ejecución duplicada.');
+    return false;
+  }
+
   config = leerConfig();
   if (!config.grupoIngresosId) {
     console.warn('⚠️ No se puede enviar el estatus: falta asignar el ID del grupo de Mecánicos.');
@@ -297,33 +304,46 @@ async function enviarReporteEstatusTaller(manual = false) {
     return false;
   }
 
-  console.log(`📋 ${manual ? '[MANUAL]' : '[AUTOMÁTICO]'} Generando reporte de estatus del taller...`);
-  const textoReporte = await generarTextoEstatusTaller();
-  if (!textoReporte) {
-    console.log('ℹ️ No hay unidades activas en taller para reportar.');
-    if (manual) registrarActividad('reporte', 'Sin unidades activas en taller', true);
-    return false;
-  }
+  if (!manual) enviandoReporteDiario = true;
+  const ahoraMx = new Date().toLocaleDateString('es-CA', { timeZone: 'America/Mexico_City' }); // YYYY-MM-DD
+  const fechaAnterior = ultimaFechaReporteEstatus;
 
-  const ok = await enviarMensajeGrupo(config.grupoIngresosId, textoReporte);
-  if (ok) {
-    const ahoraMx = new Date().toLocaleDateString('es-CA', { timeZone: 'America/Mexico_City' }); // YYYY-MM-DD
-    ultimaFechaReporteEstatus = ahoraMx;
-    registrarActividad('reporte', `Estatus taller enviado a Mecánicos (${manual ? 'Manual' : 'Automático'})`, true);
-    try {
-      await setDoc(doc(firestore, '_system', 'whatsapp_config'), {
-        ...config,
-        ultimaFechaReporteEstatus: ahoraMx
-      }, { merge: true });
-    } catch (e) {}
-    return true;
+  try {
+    // Marcar fecha de inmediato para evitar disparos simultáneos del intervalo de 30s
+    if (!manual) ultimaFechaReporteEstatus = ahoraMx;
+
+    console.log(`📋 ${manual ? '[MANUAL]' : '[AUTOMÁTICO]'} Generando reporte de estatus del taller...`);
+    const textoReporte = await generarTextoEstatusTaller();
+    if (!textoReporte) {
+      console.log('ℹ️ No hay unidades activas en taller para reportar.');
+      if (!manual) ultimaFechaReporteEstatus = fechaAnterior;
+      if (manual) registrarActividad('reporte', 'Sin unidades activas en taller', true);
+      return false;
+    }
+
+    const ok = await enviarMensajeGrupo(config.grupoIngresosId, textoReporte);
+    if (ok) {
+      ultimaFechaReporteEstatus = ahoraMx;
+      registrarActividad('reporte', `Estatus taller enviado a Mecánicos (${manual ? 'Manual' : 'Automático'})`, true);
+      try {
+        await setDoc(doc(firestore, '_system', 'whatsapp_config'), {
+          ...config,
+          ultimaFechaReporteEstatus: ahoraMx
+        }, { merge: true });
+      } catch (e) {}
+      return true;
+    } else {
+      if (!manual) ultimaFechaReporteEstatus = fechaAnterior;
+      return false;
+    }
+  } finally {
+    if (!manual) enviandoReporteDiario = false;
   }
-  return false;
 }
 
 async function checarEnvioReporteDiario() {
-  // BLOQUEO ABSOLUTO: Nunca enviar si el bot no está activo o está fuera de horario laboral
-  if (!botActivo || !estaEnHorarioLaboral()) return;
+  // BLOQUEO ABSOLUTO: Nunca enviar si el bot no está activo, fuera de horario o ya enviando
+  if (!botActivo || !estaEnHorarioLaboral() || enviandoReporteDiario) return;
 
   const { diaSemana, hora, minuto } = obtenerFechaHoraMexico();
   const hoyStr = new Date().toLocaleDateString('es-CA', { timeZone: 'America/Mexico_City' }); // YYYY-MM-DD
