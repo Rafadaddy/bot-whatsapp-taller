@@ -810,13 +810,17 @@ async function iniciarWhatsApp() {
   }
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
-  let versionOpt = {};
+  let versionOpt = { version: [2, 3000, 1056616254] };
   try {
     const { version, isLatest } = await fetchLatestWaWebVersion();
-    console.log(`🌐 Usando WhatsApp Web v${version.join('.')} (Más reciente: ${isLatest})`);
-    versionOpt = { version };
+    if (isLatest && Array.isArray(version)) {
+      console.log(`🌐 Usando WhatsApp Web v${version.join('.')} (Más reciente: true)`);
+      versionOpt = { version };
+    } else {
+      console.log(`🌐 Usando WhatsApp Web v${versionOpt.version.join('.')} (Respaldo actualizado)`);
+    }
   } catch (errV) {
-    console.warn('⚠️ No se pudo consultar versión WA Web, usando versión interna:', errV.message);
+    console.warn(`⚠️ Usando versión de respaldo v${versionOpt.version.join('.')}:`, errV.message);
   }
 
   socketWhatsApp = makeWASocket({
